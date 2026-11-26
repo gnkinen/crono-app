@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cronómetro de Intervalos</title>
+<style>
+@font-face { font-family: "Big Shoulders Display"; font-weight: 600; font-display: block; src: url("fonts/big-shoulders-display-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Big Shoulders Display"; font-weight: 800; font-display: block; src: url("fonts/big-shoulders-display-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 400; font-display: block; src: url("fonts/manrope-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 600; font-display: block; src: url("fonts/manrope-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 700; font-display: block; src: url("fonts/manrope-latin-700-normal.woff2") format("woff2"); }
+[hidden] { display: none !important; }
+/* Layout: una sola columna tipo app; anillo grande arriba, controles y ajustes abajo */
+:root {
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --fg: #1b1f1c;
+  --muted: #69716b;
+  --line: #dde0da;
+  --work: #e0482b;
+  --rest: #1f8a7a;
+  --prep: #c99712;
+  --done: #3a5bd9;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121513; --surface: #1b1f1c; --fg: #eef0ec; --muted: #9aa39c; --line: #2c322e;
+    --work: #ff6a4a; --rest: #3cc2ad; --prep: #e8b630; --done: #7d97ff; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 32px;
+  user-select: none; -webkit-user-select: none;
+}
+input { user-select: text; -webkit-user-select: text; }
+.app { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 5px; }
+.tab { border: 0; background: transparent; color: var(--muted); font: 700 14px var(--body); padding: 10px 8px; border-radius: 10px; cursor: pointer; line-height: 1.2; }
+.tab small { display: block; font-weight: 400; font-size: 12px; margin-top: 2px; }
+.tab[aria-selected="true"] { background: var(--fg); color: var(--bg); }
+.tab:disabled { cursor: not-allowed; opacity: .6; }
+.tab:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--done); outline-offset: 2px; }
+
+.stage { --c: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.stage[data-phase="work"] { --c: var(--work); }
+.stage[data-phase="rest"], .stage[data-phase="cycleRest"] { --c: var(--rest); }
+.stage[data-phase="prep"] { --c: var(--prep); }
+.stage[data-phase="done"] { --c: var(--done); }
+.ring { position: relative; width: min(78vw, 320px); aspect-ratio: 1; max-width: 100%; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 14; }
+.ring .track { stroke: var(--line); }
+.ring .prog { stroke: var(--c); stroke-linecap: round; transition: stroke .3s; }
+.ring .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.phase { font: 800 22px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--c); }
+.time { font: 800 clamp(64px, 22vw, 96px)/1 var(--display); font-variant-numeric: tabular-nums; }
+.next { color: var(--muted); font-size: 13px; }
+.counters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+.counter { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; }
+.counter b { display: block; font: 800 26px var(--display); font-variant-numeric: tabular-nums; }
+.counter span { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+.controls { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.btn { border: 0; border-radius: 14px; padding: 16px; font: 700 17px var(--body); cursor: pointer; }
+.btn-main { background: var(--work); color: #fff; }
+.btn-main.pause { background: var(--fg); color: var(--bg); }
+.btn-sec { background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
+
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 16px; }
+summary { cursor: pointer; font-weight: 700; padding: 12px 0; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-bottom: 16px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 12px; color: var(--muted); }
+.field input[type="number"] { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: 600 16px var(--body); font-variant-numeric: tabular-nums; }
+.check { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.check input { width: 20px; height: 20px; accent-color: var(--work); }
+.reset-cfg { grid-column: 1 / -1; justify-self: start; background: none; border: 0; color: var(--muted); text-decoration: underline; font: 13px var(--body); cursor: pointer; padding: 0; }
+.summary-line { color: var(--muted); font-size: 13px; text-align: center; text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .ring .prog { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-a" data-mode="a" aria-selected="true">Rounds largos<small>3′ trabajo · 30″ descanso</small></button>
+    <button class="tab" role="tab" id="tab-b" data-mode="b" aria-selected="false">Tábata<small>20″ trabajo · 10″ descanso</small></button>
+  </div>
+
+  <div class="stage" id="stage" data-phase="idle">
+    <div class="ring">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="track" cx="100" cy="100" r="88"></circle>
+        <circle class="prog" id="prog" cx="100" cy="100" r="88"></circle>
+      </svg>
+      <div class="center">
+        <div class="phase" id="phase">Listo</div>
+        <div class="time" id="time">0:00</div>
+        <div class="next" id="next"></div>
+      </div>
+    </div>
+    <div class="counters">
+      <div class="counter"><b id="c-round">–</b><span>Serie</span></div>
+      <div class="counter"><b id="c-cycle">–</b><span>Ciclo</span></div>
+      <div class="counter"><b id="c-total">–</b><span>Restante</span></div>
+    </div>
+    <p class="summary-line" id="summary"></p>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-sec" id="btn-reset">Reiniciar</button>
+    <button class="btn btn-main" id="btn-main">Empezar</button>
+  </div>
+
+  <details id="cfg">
+    <summary>Ajustar tiempos</summary>
+    <div class="fields">
+      <div class="field"><label for="f-work">Trabajo (seg)</label><input type="number" id="f-work" min="1" inputmode="numeric"></div>
+      <div class="field"><label for="f-rest">Descanso entre series (seg)</label><input type="number" id="f-rest" min="0" inputmode="numeric"></div>
+      <div class="field"><label for="f-rounds">Series por ciclo</label><input type="number" id="f-rounds" min="1" inputmode="numeric"></div>
+      <div class="field"><label for="f-cycles">Ciclos</label><input type="number" id="f-cycles" min="1" inputmode="numeric"></div>
+      <div class="field"><label for="f-cyclerest">Descanso entre ciclos (seg)</label><input type="number" id="f-cyclerest" min="0" inputmode="numeric"></div>
+      <div class="field"><label for="f-prep">Preparación (seg)</label><input type="number" id="f-prep" min="0" inputmode="numeric"></div>
+      <label class="check"><input type="checkbox" id="f-minute"> Pitido cada minuto de trabajo</label>
+      <button class="reset-cfg" id="btn-defaults" type="button">Volver a los valores originales</button>
+    </div>
+  </details>
+</div>
+
+<script>
+const DEFAULTS = {
+  a: { work: 180, rest: 30, rounds: 3, cycles: 1, cycleRest: 0, prep: 5, minute: true },
+  b: { work: 20, rest: 10, rounds: 8, cycles: 3, cycleRest: 10, prep: 5, minute: false }
+};
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+let cfgs = { a: { ...DEFAULTS.a, ...(store.get('cfg-a') || {}) }, b: { ...DEFAULTS.b, ...(store.get('cfg-b') || {}) } };
+let mode = 'a';
+
+const $ = id => document.getElementById(id);
+const C = 2 * Math.PI * 88;
+$('prog').style.strokeDasharray = C;
+
+/* ---------- Sonido ---------- */
+let ctx = null;
+function audio() {
+  if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (A) ctx = new A(); }
+  if (ctx && ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+function tone(freq, dur, when = 0, vol = 0.35) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const sounds = {
+  work() { tone(1040, 0.18); tone(1040, 0.35, 0.22); },          // arranca trabajo: doble pitido agudo
+  rest() { tone(620, 0.55); },                                   // arranca descanso: pitido grave largo
+  minute() { tone(880, 0.25); },                                 // cada minuto de trabajo
+  tick() { tone(740, 0.08, 0, 0.18); },                          // últimos 3 seg antes de trabajar
+  done() { tone(880, 0.25); tone(1040, 0.25, 0.3); tone(1320, 0.7, 0.6); }
+};
+
+/* ---------- Secuencia ---------- */
+function buildPlan(c) {
+  const p = [];
+  if (c.prep > 0) p.push({ type: 'prep', dur: c.prep });
+  for (let cy = 1; cy <= c.cycles; cy++) {
+    for (let r = 1; r <= c.rounds; r++) {
+      p.push({ type: 'work', dur: c.work, round: r, cycle: cy });
+      const lastRound = r === c.rounds, lastCycle = cy === c.cycles;
+      if (!lastRound && c.rest > 0) p.push({ type: 'rest', dur: c.rest, round: r, cycle: cy });
+      if (lastRound && !lastCycle && c.cycleRest > 0) p.push({ type: 'cycleRest', dur: c.cycleRest, round: r, cycle: cy });
+    }
+  }
+  return p;
+}
+const LABEL = { prep: 'Preparate', work: 'Trabajo', rest: 'Descanso', cycleRest: 'Pausa de ciclo', done: 'Terminado', idle: 'Listo' };
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+let plan = [], idx = 0, segStart = 0, pausedAt = 0, running = false, timer = null, lastSec = null, wake = null;
+
+function totalRemaining(elapsedInSeg) {
+  let t = plan[idx] ? plan[idx].dur - elapsedInSeg : 0;
+  for (let i = idx + 1; i < plan.length; i++) t += plan[i].dur;
+  return t;
+}
+function render(elapsed) {
+  const c = cfgs[mode];
+  const seg = plan[idx];
+  const phase = seg ? seg.type : (idx >= plan.length && plan.length ? 'done' : 'idle');
+  $('stage').dataset.phase = phase;
+  $('phase').textContent = LABEL[phase];
+  if (!seg) {
+    $('time').textContent = phase === 'done' ? '¡Bien!' : fmt(plan.length ? 0 : (c.prep > 0 ? c.prep : c.work));
+    $('prog').style.strokeDashoffset = phase === 'done' ? 0 : C;
+    $('next').textContent = '';
+    $('c-round').textContent = phase === 'done' ? c.rounds + '/' + c.rounds : '0/' + c.rounds;
+    $('c-cycle').textContent = phase === 'done' ? c.cycles + '/' + c.cycles : '0/' + c.cycles;
+    $('c-total').textContent = phase === 'done' ? '0:00' : fmt(buildPlan(c).reduce((a, s) => a + s.dur, 0));
+    return;
+  }
+  const left = seg.dur - elapsed;
+  $('time').textContent = fmt(left);
+  $('prog').style.strokeDashoffset = C * (1 - Math.min(1, elapsed / seg.dur));
+  const nxt = plan[idx + 1];
+  $('next').textContent = nxt ? 'Sigue: ' + LABEL[nxt.type].toLowerCase() + ' ' + fmt(nxt.dur) : 'Último tramo';
+  const r = seg.round || 1, cy = seg.cycle || 1;
+  $('c-round').textContent = (seg.type === 'prep' ? 0 : r) + '/' + c.rounds;
+  $('c-cycle').textContent = (seg.type === 'prep' ? 1 : cy) + '/' + c.cycles;
+  $('c-total').textContent = fmt(totalRemaining(elapsed));
+}
+function enter(i) {
+  idx = i; segStart = performance.now(); lastSec = null;
+  const seg = plan[idx];
+  if (!seg) { finish(); return; }
+  if (seg.type === 'work') sounds.work(); else if (seg.type !== 'prep') sounds.rest();
+}
+function loop() {
+  if (!running) return;
+  let elapsed = (performance.now() - segStart) / 1000;
+  const seg = plan[idx];
+  if (elapsed >= seg.dur) {
+    const over = elapsed - seg.dur;
+    enter(idx + 1);
+    if (!running) return;
+    segStart -= over * 1000; elapsed = over;
+  }
+  const s = plan[idx];
+  const sec = Math.floor(elapsed);
+  if (sec !== lastSec) {
+    if (lastSec !== null) {
+      const left = s.dur - sec;
+      if (s.type === 'work' && cfgs[mode].minute && sec > 0 && sec % 60 === 0 && left > 0) sounds.minute();
+      const next = plan[idx + 1];
+      if (s.type !== 'work' && (!next || next.type === 'work') && left <= 3 && left > 0) sounds.tick();
+    }
+    lastSec = sec;
+  }
+  render(elapsed);
+}
+async function lockScreen() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function unlockScreen() { try { wake && wake.release(); } catch (e) {} wake = null; }
+
+function start() {
+  audio();
+  if (!plan.length || idx >= plan.length) { plan = buildPlan(cfgs[mode]); running = true; enter(0); }
+  else { running = true; segStart += performance.now() - pausedAt; }
+  clearInterval(timer); timer = setInterval(loop, 100);
+  lockScreen(); syncButtons(); loop();
+}
+function pause() { running = false; pausedAt = performance.now(); clearInterval(timer); unlockScreen(); syncButtons(); }
+function finish() { running = false; clearInterval(timer); idx = plan.length; sounds.done(); unlockScreen(); syncButtons(); render(0); }
+function reset() { running = false; clearInterval(timer); plan = []; idx = 0; unlockScreen(); syncButtons(); render(0); }
+function syncButtons() {
+  const b = $('btn-main');
+  const inProgress = plan.length && idx < plan.length;
+  b.textContent = running ? 'Pausar' : (inProgress ? 'Continuar' : (idx >= plan.length && plan.length ? 'Otra vez' : 'Empezar'));
+  b.classList.toggle('pause', running);
+  document.querySelectorAll('.tab').forEach(t => t.disabled = !!inProgress);
+  document.querySelectorAll('.fields input').forEach(i => i.disabled = !!inProgress);
+}
+
+/* ---------- Ajustes ---------- */
+const FIELDS = { work: 'f-work', rest: 'f-rest', rounds: 'f-rounds', cycles: 'f-cycles', cycleRest: 'f-cyclerest', prep: 'f-prep' };
+function fillForm() {
+  const c = cfgs[mode];
+  for (const k in FIELDS) $(FIELDS[k]).value = c[k];
+  $('f-minute').checked = c.minute;
+  const tot = buildPlan(c).reduce((a, s) => a + s.dur, 0);
+  $('summary').textContent = c.cycles + (c.cycles > 1 ? ' ciclos' : ' ciclo') + ' de ' + c.rounds + (c.rounds > 1 ? ' series' : ' serie') + ' · duración total ' + fmt(tot);
+}
+function readForm() {
+  const c = cfgs[mode];
+  for (const k in FIELDS) {
+    const min = (k === 'work' || k === 'rounds' || k === 'cycles') ? 1 : 0;
+    const v = parseInt($(FIELDS[k]).value, 10);
+    if (!isNaN(v)) c[k] = Math.max(min, v);
+  }
+  c.minute = $('f-minute').checked;
+  store.set('cfg-' + mode, c);
+  fillForm(); render(0);
+}
+document.querySelectorAll('.fields input').forEach(i => i.addEventListener('change', readForm));
+$('btn-defaults').addEventListener('click', () => { cfgs[mode] = { ...DEFAULTS[mode] }; store.set('cfg-' + mode, cfgs[mode]); fillForm(); render(0); });
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.mode === m));
+  store.set('mode', m);
+  reset(); fillForm(); render(0);
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
+$('btn-main').addEventListener('click', () => running ? pause() : start());
+$('btn-reset').addEventListener('click', reset);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) lockScreen(); });
+
+setMode(store.get('mode') === 'b' ? 'b' : 'a');
+</script>
+</body>
+</html>
